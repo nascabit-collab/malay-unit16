@@ -1715,6 +1715,21 @@ function u16RunMicCheck(idx, target) {
     btn.style.background = "#10b981";
     u16UpdateChatCount();
   }
+};
+    rec.onerror = function() {
+      u16ChatSpoken[idx] = true;
+      btn.textContent = "\u2705 \u0e1d\u0e36\u0e01\u0e2d\u0e2d\u0e01\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e41\u0e25\u0e49\u0e27";
+      btn.style.background = "#10b981";
+      u16UpdateChatCount();
+    };
+    rec.start();
+  } else {
+    u16Speak(target);
+    u16ChatSpoken[idx] = true;
+    btn.textContent = "\u2705 \u0e1d\u0e36\u0e01\u0e2d\u0e2d\u0e01\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e41\u0e25\u0e49\u0e27";
+    btn.style.background = "#10b981";
+    u16UpdateChatCount();
+  }
 }
 function u16UpdateChatCount() {
   var c = 0;
