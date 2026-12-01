@@ -1677,10 +1677,11 @@ function u16RenderChatbot() {
     "Kita mesti menjaga kebersihan alam sekitar.",
     "Bolehkah saya bertanya soalan?"
   ];
-  var html = "";
+var html = "";
   for (var i = 0; i < prompts.length; i++) {
     html += '<div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; background:#fff; padding:10px 12px; border-radius:10px; border:1px solid #cbd5e1;">' +
-      '<div><strong>\u0e1b\u0e23\u0e30\u0e42\u0e22\u0e04\u0e17\u0e35\u0e48 ' + (i + 1) + ':</strong> ' + prompts[i] + '</div>' +
+      '<div><strong>\u0e1b\u0e23\u0e30\u0e42\u0e22\u0e04\u0e17\u0e35\u0e48 ' + (i + 1) + ':</strong> ' + prompts[i] +
+      '<div id="u16-mic-status-' + i + '" style="font-size:12px; color:#0f766e; margin-top:4px;"></div></div>' +
       '<div style="display:flex; gap:6px;">' +
       '<button type="button" class="lms-ft-btn" onclick="u16Speak(\'' + prompts[i] + '\')">\ud83d\udd0a \u0e1f\u0e31\u0e07\u0e15\u0e49\u0e19\u0e41\u0e1a\u0e1a</button>' +
       '<button type="button" class="lms-ft-btn" id="u16-mic-btn-' + i + '" style="background:#0f766e; color:#fff;" onclick="u16RunMicCheck(' + i + ',\'' + prompts[i] + '\')">\ud83c\udf99\ufe0f \u0e1e\u0e39\u0e14\u0e15\u0e32\u0e21</button>' +
@@ -1688,49 +1689,64 @@ function u16RenderChatbot() {
   }
   box.innerHTML = html;
 }
-function u16RunMicCheck(idx, target) {
-  var btn = document.getElementById("u16-mic-btn-" + idx);
-  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (SR) {
-    var rec = new SR();
-    rec.lang = "ms-MY";
-    btn.textContent = "\ud83d\udd34 \u0e01\u0e33\u0e25\u0e31\u0e07\u0e1f\u0e31\u0e07...";
-    rec.onresult = function() {
-      u16ChatSpoken[idx] = true;
-      btn.textContent = "\u2705 \u0e1e\u0e39\u0e14\u0e41\u0e25\u0e49\u0e27";
-      btn.style.background = "#10b981";
-      u16UpdateChatCount();
-    };
-    rec.onerror = function() {
-      u16ChatSpoken[idx] = true;
-      btn.textContent = "\u2705 \u0e1d\u0e36\u0e01\u0e2d\u0e2d\u0e01\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e41\u0e25\u0e49\u0e27";
-      btn.style.background = "#10b981";
-      u16UpdateChatCount();
-    };
-    rec.start();
-  } else {
-    u16Speak(target);
-    u16ChatSpoken[idx] = true;
-    btn.textContent = "\u2705 \u0e1d\u0e36\u0e01\u0e2d\u0e2d\u0e01\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e41\u0e25\u0e49\u0e27";
-    btn.style.background = "#10b981";
-    u16UpdateChatCount();
+
+var u16ChatSpoken = [false, false, false];
+var u16AudioBlobs = [null, null, null];
+
+async function u16RunMicCheck(idx, target) {
+  var statusEl = document.getElementById("u16-mic-status-" + idx);
+  var btnEl = document.getElementById("u16-mic-btn-" + idx);
+  if (!btnEl) return;
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    alert("\u0e40\u0e1a\u0e23\u0e32\u0e27\u0e4c\u0e40\u0e0b\u0e2d\u0e23\u0e4c\u0e44\u0e21\u0e48\u0e23\u0e2d\u0e07\u0e23\u0e31\u0e1a\u0e01\u0e32\u0e23\u0e2d\u0e31\u0e14\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e1c\u0e48\u0e32\u0e19\u0e44\u0e21\u0e42\u0e04\u0e23\u0e42\u0e1f\u0e19");
+    return;
   }
-};
-    rec.onerror = function() {
-      u16ChatSpoken[idx] = true;
-      btn.textContent = "\u2705 \u0e1d\u0e36\u0e01\u0e2d\u0e2d\u0e01\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e41\u0e25\u0e49\u0e27";
-      btn.style.background = "#10b981";
-      u16UpdateChatCount();
+
+  try {
+    var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    var mediaRecorder = new MediaRecorder(stream);
+    var audioChunks = [];
+
+    btnEl.disabled = true;
+    btnEl.textContent = "\ud83d\udd34 \u0e01\u0e33\u0e25\u0e31\u0e07\u0e2d\u0e31\u0e14\u0e40\u0e2a\u0e35\u0e22\u0e07 (5 \u0e27\u0e34\u0e19\u0e32\u0e17\u0e35)...";
+    btnEl.style.background = "#ef4444";
+    if (statusEl) statusEl.textContent = "\u0e01\u0e33\u0e25\u0e31\u0e07\u0e1a\u0e31\u0e19\u0e17\u0e36\u0e01\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e1e\u0e39\u0e14...";
+
+    mediaRecorder.ondataavailable = function(event) {
+      if (event.data && event.data.size > 0) {
+        audioChunks.push(event.data);
+      }
     };
-    rec.start();
-  } else {
-    u16Speak(target);
-    u16ChatSpoken[idx] = true;
-    btn.textContent = "\u2705 \u0e1d\u0e36\u0e01\u0e2d\u0e2d\u0e01\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e41\u0e25\u0e49\u0e27";
-    btn.style.background = "#10b981";
-    u16UpdateChatCount();
+
+    mediaRecorder.onstop = function() {
+      var audioBlob = new Blob(audioChunks, { type: "audio/webm" });
+      var reader = new FileReader();
+      reader.readAsDataURL(audioBlob);
+      reader.onloadend = function() {
+        u16AudioBlobs[idx] = reader.result;
+        u16ChatSpoken[idx] = true;
+        btnEl.disabled = false;
+        btnEl.textContent = "\u2705 \u0e1a\u0e31\u0e19\u0e17\u0e36\u0e01\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e41\u0e25\u0e49\u0e27";
+        btnEl.style.background = "#10b981";
+        if (statusEl) statusEl.textContent = "\u0e1a\u0e31\u0e19\u0e17\u0e36\u0e01\u0e44\u0e1f\u0e25\u0e4c\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e2a\u0e33\u0e40\u0e23\u0e47\u0e08";
+        u16UpdateChatCount();
+      };
+      stream.getTracks().forEach(function(track) { track.stop(); });
+    };
+
+    mediaRecorder.start();
+    setTimeout(function() {
+      if (mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+    }, 5000);
+  } catch (err) {
+    btnEl.disabled = false;
+    alert("\u0e44\u0e21\u0e48\u0e2a\u0e32\u0e21\u0e32\u0e23\u0e16\u0e40\u0e02\u0e49\u0e32\u0e16\u0e36\u0e07\u0e44\u0e21\u0e42\u0e04\u0e23\u0e42\u0e1f\u0e19\u0e44\u0e14\u0e49 \u0e01\u0e23\u0e38\u0e13\u0e32\u0e2d\u0e19\u0e38\u0e0d\u0e32\u0e15\u0e01\u0e32\u0e23\u0e43\u0e0a\u0e49\u0e44\u0e21\u0e04\u0e4c\u0e1a\u0e19\u0e40\u0e1a\u0e23\u0e32\u0e27\u0e4c\u0e40\u0e0b\u0e2d\u0e23\u0e4c");
   }
 }
+
 function u16UpdateChatCount() {
   var c = 0;
   for (var i = 0; i < 3; i++) if (u16ChatSpoken[i]) c++;
@@ -1756,6 +1772,8 @@ function u16StartQuiz() {
   u16Coins = 0;
   u16VibeUsedCount = 0;
   u16VibeSolvedMap = {};
+  u16ChatSpoken = [false, false, false];
+  u16AudioBlobs = [null, null, null];
   document.getElementById("u16-hud-lives").textContent = "5";
   document.getElementById("u16-hud-coins").textContent = "0";
   document.getElementById("u16-vibe-left").textContent = "3";
@@ -1821,7 +1839,6 @@ function u16StartQuiz() {
     document.getElementById("u16-q-sec").textContent = String(u16QuizSec);
   }, 1000);
 }
-
 // Practice Mode: Vibration Privilege (Max 3 items, stay on item until correct, audio cheer on correct)
 function u16OnOptionSelect(idx, val) {
   var stage = document.getElementById("u16-test-type").value;
