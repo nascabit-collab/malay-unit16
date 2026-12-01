@@ -2160,4 +2160,10 @@ function u16DownloadCertificate(fullName) {
   var initId = (document.getElementById("u16-stu-id").value || "").trim();
   if (u2CanAccessLesson(initId)) {
     u16SwitchMainMode("lesson");
-  } else
+  } else {
+    u16SelectStage("Pre-test");
+  }
+})();
+/*]]>*/
+</script>
+</div>
