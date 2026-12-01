@@ -1693,6 +1693,7 @@ var html = "";
 var u16ChatSpoken = [false, false, false];
 var u16AudioBlobs = [null, null, null];
 
+// [จุดที่ 1] แก้ไข u16RunMicCheck ให้จัดเก็บ Base64 พร้อม promptIndex และ mimeType
 async function u16RunMicCheck(idx, target) {
   var statusEl = document.getElementById("u16-mic-status-" + idx);
   var btnEl = document.getElementById("u16-mic-btn-" + idx);
@@ -1720,11 +1721,16 @@ async function u16RunMicCheck(idx, target) {
     };
 
     mediaRecorder.onstop = function() {
-      var audioBlob = new Blob(audioChunks, { type: "audio/webm" });
+      var audioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
       var reader = new FileReader();
       reader.readAsDataURL(audioBlob);
       reader.onloadend = function() {
-        u16AudioBlobs[idx] = reader.result;
+        var base64Data = String(reader.result || "").split(",")[1] || "";
+        u16AudioBlobs[idx] = {
+          promptIndex: idx + 1,
+          mimeType: audioBlob.type || "audio/webm",
+          base64: base64Data
+        };
         u16ChatSpoken[idx] = true;
         btnEl.disabled = false;
         btnEl.textContent = "\u2705 \u0e1a\u0e31\u0e19\u0e17\u0e36\u0e01\u0e40\u0e2a\u0e35\u0e22\u0e07\u0e41\u0e25\u0e49\u0e27";
@@ -1839,6 +1845,7 @@ function u16StartQuiz() {
     document.getElementById("u16-q-sec").textContent = String(u16QuizSec);
   }, 1000);
 }
+
 // Practice Mode: Vibration Privilege (Max 3 items, stay on item until correct, audio cheer on correct)
 function u16OnOptionSelect(idx, val) {
   var stage = document.getElementById("u16-test-type").value;
@@ -1951,17 +1958,27 @@ function u16SubmitQuiz() {
   var wrongItemsStr = wrongList.length ? wrongList.map(function(w) { return w.id + " " + w.topic; }).join(", ") : "None";
   var attemptNum = u16NextAttempt(stuId, stage);
 
-  // Update Gated Progression
+  // [จุดที่ 2] คำนวณ GainScore และ normalizedGain + บันทึกสถานะ Gated Progression
+  var preSc = u2GetProgress(stuId).preScore;
+  var gainVal = "-";
+  var normGainVal = "-";
+
   if (stage === "Pre-test") {
-    u2SaveProgress(stuId, stuName, { preDone: true });
+    u2SaveProgress(stuId, stuName, { preDone: true, preScore: score });
   } else if (stage === "Practice") {
     u2SaveProgress(stuId, stuName, { practiceDone: true });
   } else if (stage === "Post-test") {
     var prevBest = u2GetProgress(stuId).bestPostScore || 0;
     u2SaveProgress(stuId, stuName, { postDone: true, bestPostScore: Math.max(prevBest, score) });
+    if (typeof preSc === "number") {
+      gainVal = score - preSc;
+      normGainVal = (u16ActiveQuestions.length - preSc) > 0
+        ? ((score - preSc) / (u16ActiveQuestions.length - preSc)).toFixed(2)
+        : "1.00";
+    }
   }
 
-  // Send 14-column payload to Google Sheets
+  // ส่งข้อมูลทั้ง 14 คอลัมน์เดิม + ไฟล์เสียง 3 ข้อ (คอลัมน์ 15-16)
   u16SendToSheet({
     studentId: stuId,
     fullName: stuName,
@@ -1971,8 +1988,12 @@ function u16SubmitQuiz() {
     total: u16ActiveQuestions.length,
     timeSpentSec: u16QuizSec,
     attempt: attemptNum,
+    gainScore: gainVal,
+    normalizedGain: normGainVal,
     wrongItems: wrongItemsStr,
-    device: u16DetectDevice()
+    device: u16DetectDevice(),
+    chatCompleted: u16ChatSpoken.every(Boolean),
+    audioFiles: u16AudioBlobs.filter(function(item) { return item !== null; })
   });
 
   renderQuizSummary(stage, stuId, stuName, score, u16ActiveQuestions.length, wrongList, topicStats);
@@ -2139,10 +2160,4 @@ function u16DownloadCertificate(fullName) {
   var initId = (document.getElementById("u16-stu-id").value || "").trim();
   if (u2CanAccessLesson(initId)) {
     u16SwitchMainMode("lesson");
-  } else {
-    u16SelectStage("Pre-test");
-  }
-})();
-/*]]>*/
-</script>
-</div>
+  } else
